@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>庫存核對工具</title>
+<meta name="claude:search" content="上傳商品資料清冊與工廠庫存兩個 Excel 檔，依商品代號比對，輸出「商品條碼,可售量,可接單量(連成)」一行一筆的文字，可一鍵複製貼到平台後台核對庫存。白底藍色系的單頁工具，有三個步驟卡片、統計數字與可搜尋的預覽表。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm office tool, clear for a stand-in colleague
+   IDEA: a warehouse checklist clipboard — three numbered steps
+   PICTURE: the two drop slots and the result box are the picture
+   COLOUR/TYPE: white, ink, deep blue #1f4e8c, green for done, red for warnings; Noto Sans TC
+   LAYOUT: title, two upload cards side by side, result full width below */
+:root{color-scheme:light dark;--bg:light-dark(#f5f7fa,#11161d);--card:light-dark(#fff,#1a212b);--ink:light-dark(#18202b,#e8edf3);--mute:light-dark(#5b6676,#9aa6b5);--line:light-dark(#d9e0e8,#2c3643);--blue:light-dark(#1f4e8c,#7fb0f0);--blueBg:light-dark(#e8f0fb,#1c2c44);--ok:light-dark(#1d7a46,#6fd49a);--okBg:light-dark(#e6f5ec,#173226);--warn:light-dark(#b3261e,#ff9a91)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+.wrap{max-width:1040px;margin:0 auto;padding:clamp(20px,4vw,44px) max(4vw,16px)}
+h1{font-size:clamp(26px,4vw,36px);line-height:1.15;margin:0 0 6px}
+.sub{color:var(--mute);margin:0 0 24px}
+button{font:inherit;cursor:pointer;min-height:44px;border-radius:10px;padding:0 18px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+<h1>庫存核對工具</h1>
+<p class="sub">上傳兩個 Excel 檔 → 自動用「商品代號」比對 → 複製結果到平台後台核對。檔案只在你的瀏覽器裡處理，不會上傳到任何地方。</p>
+
+<style>
+.ups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:20px}
+@media(max-width:640px){.ups{grid-template-columns:minmax(0,1fr)}}
+.drop{display:block;position:relative;background:var(--card);border:2px dashed var(--line);border-radius:14px;padding:20px;cursor:pointer;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--blue);background:var(--blueBg)}
+.drop.done{border-style:solid;border-color:var(--ok);background:var(--okBg)}
+.drop input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.step{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--blue);color:#fff;font-weight:700;margin-right:8px}
+.done .step{background:var(--ok)}
+.drop h2{display:flex;align-items:center;font-size:19px;margin:0 0 8px}
+.drop p{margin:0;color:var(--mute);font-size:14px}
+.drop .st{margin-top:10px;font-weight:500;color:var(--ink);font-size:15px;overflow-wrap:anywhere}
+.done .st{color:var(--ok)}
+</style>
+<div class="ups">
+  <label class="drop" id="d1">
+    <input type="file" id="f1" accept=".xlsx,.xls,.csv">
+    <h2><span class="step">1</span>商品資料（GoodsDetails）</h2>
+    <p>需要欄位：商品代號、商品條碼<br>條碼空白或 AAAAAAAA 的商品不列入<br>固定不列入：A001FF、myFF、pkffFF、shFF</p>
+    <div class="st" id="s1">點這裡選檔，或把檔案拖進來</div>
+  </label>
+  <label class="drop" id="d2">
+    <input type="file" id="f2" accept=".xlsx,.xls,.csv">
+    <h2><span class="step">2</span>庫存（工廠）</h2>
+    <p>需要欄位：商品代號、可售量、可接單量(連成)<br>例如：1211庫存工廠.xlsx</p>
+    <div class="st" id="s2">點這裡選檔，或把檔案拖進來</div>
+  </label>
+</div>
+
+<style>
+.res{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.res h2{display:flex;align-items:center;font-size:19px;margin:0 0 12px}
+.stats{display:flex;flex-wrap:wrap;gap:10px 22px;margin:0 0 14px;font-size:15px}
+.stats b{font-size:22px;font-variant-numeric:tabular-nums;margin-right:4px}
+.stats .w b{color:var(--warn)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+#copy{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:700;font-size:17px;padding:0 26px}
+#copy:disabled{opacity:.45;cursor:not-allowed}
+#copy.ok{background:var(--ok);border-color:var(--ok)}
+.fmt{color:var(--mute);font-size:14px}
+textarea{width:100%;height:260px;font:15px/1.5 ui-monospace,Consolas,monospace;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);resize:vertical}
+.empty{color:var(--mute);padding:28px 0;text-align:center}
+.msg{margin:12px 0 0;padding:10px 14px;border-radius:10px;background:var(--blueBg);font-size:14px}
+.msg.w{background:light-dark(#fdecea,#3a1c1a);color:var(--warn)}
+details{margin-top:14px;font-size:14px}
+summary{cursor:pointer;min-height:32px;color:var(--mute)}
+</style>
+<section class="res">
+  <h2><span class="step">3</span>結果：商品條碼,可售量,可接單量(連成)</h2>
+  <div id="out"><div class="empty">兩個檔案都上傳後，結果會出現在這裡</div></div>
+</section>
+
+<style>
+.look{margin-top:20px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.look h2{font-size:17px;margin:0 0 10px}
+.look input{width:100%;font-size:16px;font-family:inherit;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.scroll{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--mute);font-weight:500}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+td.name{white-space:normal;min-width:220px}
+.hint{color:var(--mute);font-size:13px;margin-top:8px}
+</style>
+<section class="look" id="look" hidden>
+  <h2>查詢單筆（核對用）</h2>
+  <input id="q" type="search" placeholder="輸入商品條碼、商品代號或品名關鍵字">
+  <div class="scroll"><table><thead><tr><th>商品條碼</th><th>商品代號</th><th>品名</th><th>可售量</th><th>可接單量(連成)</th></tr></thead><tbody id="tb"></tbody></table></div>
+  <div class="hint" id="hint"></div>
+</section>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s??'').replace(/\s+/g,'').replace(/（/g,'(').replace(/）/g,')');
+const num=v=>{const t=String(v??'').replace(/[,\s]/g,'');return t===''?'0':t};
+const st={goods:null,stock:null,names:{}};
+const EXCLUDE=new Set(['A001FF','MYFF','PKFFFF','SHFF']);
+let rows=[];
+
+function readFile(file){
+  return new Promise((ok,bad)=>{
+    const r=new FileReader();
+    r.onload=e=>{try{
+      const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'});
+      const ws=wb.Sheets[wb.SheetNames[0]];
+      ok(XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''}));
+    }catch(err){bad(err)}};
+    r.onerror=bad;r.readAsArrayBuffer(file);
+  });
+}
+// find header row and column indexes
+function detect(aoa){
+  for(let i=0;i<Math.min(15,aoa.length);i++){
+    const h=aoa[i].map(norm);
+    const code=h.findIndex(x=>x==='商品代號');
+    if(code<0)continue;
+    const bc=h.findIndex(x=>x==='商品條碼');
+    const sale=h.findIndex(x=>x==='可售量');
+    const lc=h.findIndex(x=>x.includes('可接單量')&&x.includes('連成'));
+    const name=h.findIndex(x=>x==='商品名稱');
+    if(bc>=0)return{kind:'goods',hr:i,code,bc,name};
+    if(sale>=0&&lc>=0)return{kind:'stock',hr:i,code,sale,lc,name};
+  }
+  return null;
+}
+async function load(file,slot){
+  const s=$('s'+slot),d=$('d'+slot);
+  s.textContent='讀取中…';d.classList.remove('done');
+  try{
+    if(!window.XLSX)throw new Error('Excel 讀取元件尚未載入，請稍候再試');
+    const aoa=await readFile(file);
+    const m=detect(aoa);
+    if(!m){s.textContent='✗ 找不到需要的欄位，請確認檔案是否正確';return}
+    const want=slot===1?'goods':'stock';
+    const data=aoa.slice(m.hr+1);
+    st[m.kind]={file:file.name,m,data};
+    mark(1);mark(2);
+    if(m.kind!==want){
+      const other=slot===1?2:1;
+      $('s'+other).textContent+='（你放到第 '+slot+' 格，已自動歸位）';
+      if(!st[want]){$('s'+slot).textContent='點這裡選檔，或把檔案拖進來'}
+    }
+    build();
+  }catch(err){s.textContent='✗ 讀取失敗：'+err.message}
+}
+function mark(slot){
+  const k=slot===1?'goods':'stock',o=st[k];
+  if(!o)return;
+  $('d'+slot).classList.add('done');
+  $('s'+slot).textContent='✓ '+o.file+'（'+o.data.filter(r=>String(r[o.m.code]).trim()).length.toLocaleString()+' 筆）';
+}
+function build(){
+  if(!st.goods||!st.stock)return;
+  const g=st.goods,s=st.stock,map=new Map();
+  for(const r of s.data){const c=String(r[s.m.code]).trim().toUpperCase();if(c)map.set(c,r)}
+  rows=[];let skip=0,ex=0;const miss=[];const seen=new Map();const dup=new Set();
+  for(const r of g.data){
+    const code=String(r[g.m.code]).trim();if(!code)continue;
+    if(EXCLUDE.has(code.toUpperCase())){ex++;continue}
+    const bc=String(r[g.m.bc]).trim();
+    if(!bc||bc.toUpperCase()==='AAAAAAAA'){skip++;continue}
+    const sr=map.get(code.toUpperCase());
+    if(!sr){miss.push(code);continue}
+    if(seen.has(bc))dup.add(bc);seen.set(bc,1);
+    rows.push({bc,code,name:g.m.name>=0?r[g.m.name]:(s.m.name>=0?sr[s.m.name]:''),sale:num(sr[s.m.sale]),lc:num(sr[s.m.lc])});
+  }
+  const text=rows.map(x=>x.bc+','+x.sale+','+x.lc).join('\n');
+  let h=`<div class="stats"><span><b>${rows.length.toLocaleString()}</b>筆輸出</span><span><b>${skip.toLocaleString()}</b>筆無條碼略過</span>${ex?`<span><b>${ex}</b>筆固定排除</span>`:''}${miss.length?`<span class="w"><b>${miss.length.toLocaleString()}</b>筆庫存檔找不到</span>`:''}</div>
+  <div class="bar"><button id="copy"${rows.length?'':' disabled'}>一鍵複製全部</button><span class="fmt">格式：商品條碼,可售量,可接單量(連成)</span></div>
+  <textarea id="ta" readonly></textarea>`;
+  if(miss.length)h+=`<div class="msg w">以下商品代號在庫存檔裡找不到，沒有輸出（請確認兩個檔案日期是否一致）：
+    <details><summary>展開 ${miss.length} 筆</summary>${miss.map(esc).join('、')}</details></div>`;
+  if(dup.size)h+=`<div class="msg w">注意：有 ${dup.size} 個商品條碼重複出現：${[...dup].slice(0,30).map(esc).join('、')}</div>`;
+  $('out').innerHTML=h;
+  $('ta').value=text;
+  $('copy').onclick=copy;
+  $('look').hidden=false;$('q').value='';list();
+}
+async function copy(){
+  const b=$('copy'),ta=$('ta');
+  let ok=false;
+  try{await navigator.clipboard.writeText(ta.value);ok=true}catch(e){
+    ta.focus();ta.select();try{ok=document.execCommand('copy')}catch(_){}
+  }
+  b.textContent=ok?'✓ 已複製 '+rows.length.toLocaleString()+' 筆':'請手動全選複製（Ctrl+A、Ctrl+C）';
+  if(ok)b.classList.add('ok');
+  if(!ok){ta.focus();ta.select()}
+  setTimeout(()=>{b.textContent='一鍵複製全部';b.classList.remove('ok')},2500);
+}
+function list(){
+  const q=$('q').value.trim().toLowerCase();
+  const f=q?rows.filter(x=>x.bc.toLowerCase().includes(q)||x.code.toLowerCase().includes(q)||String(x.name).toLowerCase().includes(q)):rows;
+  const show=f.slice(0,100);
+  $('tb').innerHTML=show.map(x=>`<tr><td>${esc(x.bc)}</td><td>${esc(x.code)}</td><td class="name">${esc(x.name)}</td><td class="n">${esc(x.sale)}</td><td class="n">${esc(x.lc)}</td></tr>`).join('')||'<tr><td colspan="5">查無資料</td></tr>';
+  $('hint').textContent=f.length>100?`共 ${f.length.toLocaleString()} 筆，僅顯示前 100 筆，請輸入關鍵字縮小範圍`:`共 ${f.length.toLocaleString()} 筆`;
+}
+$('q').addEventListener('input',list);
+for(const n of[1,2]){
+  const inp=$('f'+n),d=$('d'+n);
+  inp.addEventListener('change',()=>{if(inp.files[0])load(inp.files[0],n);inp.value=''});
+  d.addEventListener('dragover',e=>{e.preventDefault();d.classList.add('over')});
+  d.addEventListener('dragleave',()=>d.classList.remove('over'));
+  d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('over');const f=e.dataTransfer.files[0];if(f)load(f,n)});
+}
+}
+</script>
+</body>
+</html>

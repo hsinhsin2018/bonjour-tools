@@ -80,6 +80,7 @@ td.name{white-space:normal;min-width:220px}
 td.up{color:var(--ok);font-weight:700}td.down{color:var(--warn);font-weight:700}
 .tag{display:inline-block;font-size:12px;padding:0 6px;border-radius:6px;background:var(--warnBg);color:var(--warn);margin-left:6px}
 .hint{color:var(--mute);font-size:13px;margin-top:8px}
+.zbox{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}.zbox h3{font-size:17px;margin:0 0 10px;color:var(--warn)}
 </style>
 <div class="tabs" role="tablist">
   <button class="tab" role="tab" id="t-web" aria-selected="true">官網</button>
@@ -131,7 +132,7 @@ td.up{color:var(--ok);font-weight:700}td.down{color:var(--warn);font-weight:700}
   <label class="drop" data-want="shopee">
     <input type="file" accept=".xlsx">
     <h2><span class="step">1</span>蝦皮批次更新檔（銷售資訊）</h2>
-    <p>賣家中心 → 我的商品 → 批次工具 → 批次更新 → 銷售資訊，下載的 mass_update_sales_info_….xlsx</p>
+    <p>商品批次編輯工具 → 更新商品資料 → 價格及庫存，下載的 mass_update_sales_info_….xlsx</p>
     <div class="st">點這裡選檔，或把檔案拖進來</div>
   </label>
   <label class="drop" data-want="stock">
@@ -243,6 +244,12 @@ for(const d of document.querySelectorAll('.drop')){
   d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('over');const f=e.dataTransfer.files[0];if(f)load(f,w,s)});
 }
 /* ---------- 官網上架檢查 ---------- */
+async function copyText(b,t,n,label){
+  let ok=false;
+  try{await navigator.clipboard.writeText(t);ok=true}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{ok=document.execCommand('copy')}catch(_){}ta.remove()}
+  b.textContent=ok?'✓ 已複製 '+n.toLocaleString()+' 筆':'複製失敗，請再試一次';b.classList.toggle('ok',ok);
+  setTimeout(()=>{b.textContent=label;b.classList.remove('ok')},2500);
+}
 let lrows=[];
 function buildList(){
   if(!st.web){$('lout').innerHTML='<div class="empty">再上傳檔案 3（官網上架中的全部商品）就會開始檢查</div>';return}
@@ -254,19 +261,24 @@ function buildList(){
     const sale=toInt(x.sale),lc=toInt(x.lc),sum=sale+lc;
     if(sum<=0)continue;
     pos++;
-    if(web.has(x.bc)){listed++;if(web.get(x.bc)<=0)zero.push({bc:x.bc,code:x.code,sum,d:web.get(x.bc)});continue}
+    if(web.has(x.bc)){listed++;if(web.get(x.bc)<=0)zero.push({bc:x.bc,code:x.code,name:x.name,sale,lc,sum,d:web.get(x.bc)});continue}
     lrows.push({bc:x.bc,code:x.code,name:x.name,sale,lc,sum});
   }
   const hasName=true;
   let h=`<div class="stats"><span><b>${pos.toLocaleString()}</b>筆有可售量</span><span><b>${listed.toLocaleString()}</b>筆官網已上架</span><span class="${lrows.length?'w':''}"><b>${lrows.length.toLocaleString()}</b>筆官網未上架</span>${zero.length?`<span class="w"><b>${zero.length}</b>筆已上架但官網可售量 ≤ 0</span>`:''}</div>`;
-  const zeroHtml=zero.length?`<div class="msg w">以下商品官網已上架，但官網可售量（D 欄）≤ 0，輔翼卻有可售量，可能需要調整官網庫存：<details><summary>展開 ${zero.length} 筆</summary>${zero.map(x=>`${esc(x.bc)}${x.code?'　'+esc(x.code):''}　官網 ${x.d}／輔翼合計 ${x.sum}`).join('<br>')}</details></div>`:'';
-  if(!lrows.length){$('lout').innerHTML=h+'<div class="msg">有可售量的商品，官網都已經上架了。</div>'+zeroHtml;return}
+  const zeroHtml=zero.length?`<div class="zbox"><h3>官網已上架，但官網可售量（D 欄）≤ 0，輔翼卻有可售量（${zero.length} 筆）</h3>
+  <div class="bar"><button class="main" id="zcopy">一鍵複製</button><span class="fmt">格式：商品條碼,可售量,可接單量(連成)</span></div>
+  <textarea id="zta" readonly style="height:160px"></textarea>
+  <details><summary>看明細（含商品代號、品名、官網可售量）</summary><div class="scroll"><table><thead><tr><th>商品條碼</th><th>商品代號</th><th>品名</th><th class="n">官網 D 欄</th><th class="n">可售量</th><th class="n">連成</th></tr></thead><tbody>${zero.map(x=>`<tr><td>${esc(x.bc)}</td><td>${esc(x.code)}</td><td class="name">${esc(x.name)}</td><td class="n down">${x.d}</td><td class="n">${x.sale}</td><td class="n">${x.lc}</td></tr>`).join('')}</tbody></table></div></details></div>`:'';
+  const bindZero=()=>{if(!zero.length)return;$('zta').value=zero.map(x=>x.bc+','+x.sale+','+x.lc).join('\n');$('zcopy').onclick=()=>copyText($('zcopy'),$('zta').value,zero.length,'一鍵複製')};
+  if(!lrows.length){$('lout').innerHTML=h+'<div class="msg">有可售量的商品，官網都已經上架了。</div>'+zeroHtml;bindZero();return}
   h+=`<div class="bar"><button class="main" id="lcopy">複製未上架條碼</button><span class="fmt">一行一個條碼，方便貼給上架同仁</span></div>
   <input id="lq" class="search" type="search" placeholder="輸入條碼、商品代號或品名關鍵字">
   <div class="scroll"><table><thead><tr><th>商品條碼</th>${hasName?'<th>商品代號</th><th>品名</th>':''}<th class="n">可售量</th><th class="n">連成</th><th class="n">合計</th></tr></thead><tbody id="ltb"></tbody></table></div>
   <div class="hint" id="lhint"></div>`;
   h+=zeroHtml;
   $('lout').innerHTML=h;
+  bindZero();
   $('lq').addEventListener('input',llist);
   $('lcopy').onclick=async()=>{
     const b=$('lcopy'),t=lrows.map(x=>x.bc).join('\n');let ok=false;

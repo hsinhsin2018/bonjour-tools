@@ -229,7 +229,7 @@ function detect(aoa){
     const bc=h.indexOf('商品條碼'),sale=h.indexOf('可售量'),name=h.indexOf('商品名稱');
     const lc=h.findIndex(x=>x.includes('可接單量')&&x.includes('連成'));
     if(bc>=0)return{kind:'goods',hr:i,code,bc,name};
-    if(sale>=0&&lc>=0)return{kind:'stock',hr:i,code,sale,lc,name};
+    if(sale>=0&&lc>=0)return{kind:'stock',hr:i,code,sale,lc,name,plan:h.indexOf('企劃單位')};
   }
   return null;
 }
@@ -290,7 +290,7 @@ function buildList(){
   if(!st.goods||!st.stock){$('lout').innerHTML='<div class="empty">檔案 1、2 都上傳後就會開始檢查</div>';return}
   const w=st.web,web=new Map();
   for(const r of w.data){const c=String(r[w.m.code]??'').trim();if(c)web.set(c,toInt(r[w.m.sale]))}
-  lrows=[];let pos=0,listed=0;const zero=[];
+  lrows=[];let pos=0,listed=0;const zero=[],over=[];
   for(const x of rows){
     const sale=toInt(x.sale),lc=toInt(x.lc),sum=sale+lc;
     if(sum<=0)continue;
@@ -298,13 +298,32 @@ function buildList(){
     if(web.has(x.bc)){listed++;if(web.get(x.bc)<=0)zero.push({bc:x.bc,code:x.code,name:x.name,sale,lc,sum,d:web.get(x.bc)});continue}
     lrows.push({bc:x.bc,code:x.code,name:x.name,sale,lc,sum});
   }
+  // 官網要下架：官網可售量 > 0，但輔翼已經沒庫存（可售量＋連成 ≤ 0，或輔翼庫存量明細裡沒有這個商品）
+  const gm=new Map(),g=st.goods;
+  for(const r of g.data){const bc=String(r[g.m.bc]).trim(),c=String(r[g.m.code]).trim();if(bc&&bc.toUpperCase()!=='AAAAAAAA'&&c&&!gm.has(bc))gm.set(bc,{code:c,name:g.m.name>=0?r[g.m.name]:''})}
+  const smap=stockMap(),sm=st.stock.m,nog=[],pre=[];
+  for(const [bc,d] of web){
+    if(d<=0)continue;
+    const gi=gm.get(bc);
+    if(!gi){nog.push({bc,d});continue}
+    if(EXCLUDE.has(gi.code.toUpperCase()))continue;
+    const sr=smap.get(gi.code.toUpperCase());
+    const sale=sr?toInt(sr[sm.sale]):0,lc=sr?toInt(sr[sm.lc]):0;
+    if(sr&&sale+lc>0)continue;
+    const plan=sr&&sm.plan>=0?String(sr[sm.plan]??'').trim():'';
+    const it={bc,code:gi.code,name:gi.name,sale,lc,d,nf:!sr,plan};
+    // 企劃單位含「預購」→ 官網可能是開預購販售；其他 → 沒下架
+    (plan.includes('預購')?pre:over).push(it);
+  }
   const hasName=true;
-  let h=`<div class="stats"><span><b>${pos.toLocaleString()}</b>筆有可售量</span><span><b>${listed.toLocaleString()}</b>筆官網已上架</span><span class="${lrows.length?'w':''}"><b>${lrows.length.toLocaleString()}</b>筆官網未上架</span>${zero.length?`<span class="w"><b>${zero.length}</b>筆已上架但官網可售量 ≤ 0</span>`:''}</div>`;
-  const zeroHtml=zero.length?`<div class="zbox"><h3>官網已上架，但官網可售量（D 欄）≤ 0，輔翼卻有可售量（${zero.length} 筆）</h3>
-  <div class="bar"><button class="main" id="zcopy">一鍵複製</button><span class="fmt">格式：商品條碼,可售量,可接單量(連成)</span></div>
-  <textarea id="zta" readonly style="height:160px"></textarea>
-  <details><summary>看明細（含商品代號、品名、官網可售量）</summary><div class="scroll"><table><thead><tr><th>商品條碼</th><th>商品代號</th><th>品名</th><th class="n">官網 D 欄</th><th class="n">可售量</th><th class="n">連成</th></tr></thead><tbody>${zero.map(x=>`<tr><td>${esc(x.bc)}</td><td>${esc(x.code)}</td><td class="name">${esc(x.name)}</td><td class="n down">${x.d}</td><td class="n">${x.sale}</td><td class="n">${x.lc}</td></tr>`).join('')}</tbody></table></div></details></div>`:'';
-  const bindZero=()=>{if(!zero.length)return;$('zta').value=zero.map(x=>x.bc+','+x.sale+','+x.lc).join('\n');$('zcopy').onclick=()=>copyText($('zcopy'),$('zta').value,zero.length,'一鍵複製')};
+  let h=`<div class="stats"><span><b>${pos.toLocaleString()}</b>筆有可售量</span><span><b>${listed.toLocaleString()}</b>筆官網已上架</span><span class="${lrows.length?'w':''}"><b>${lrows.length.toLocaleString()}</b>筆官網未上架</span>${over.length?`<span class="w"><b>${over.length}</b>筆沒下架</span>`:''}${pre.length?`<span><b>${pre.length}</b>筆開預購販售</span>`:''}${zero.length?`<span class="w"><b>${zero.length}</b>筆已上架但官網可售量 ≤ 0</span>`:''}</div>`;
+  const box=(id,title,list,dCls)=>list.length?`<div class="zbox"><h3>${title}（${list.length} 筆）</h3>
+  <div class="bar"><button class="main" id="${id}copy">一鍵複製</button><span class="fmt">格式：商品條碼,可售量,可接單量(連成)</span></div>
+  <textarea id="${id}ta" readonly style="height:160px"></textarea>
+  <details><summary>看明細（含商品代號、品名、官網可售量）</summary><div class="scroll"><table><thead><tr><th>商品條碼</th><th>商品代號</th><th>品名</th><th class="n">官網 D 欄</th><th class="n">可售量</th><th class="n">連成</th><th>企劃單位</th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.bc)}</td><td>${esc(x.code)}</td><td class="name">${esc(x.name)}</td><td class="n ${dCls}">${x.d}</td><td class="n">${x.sale}</td><td class="n">${x.lc}</td><td>${x.nf?'<span class="tag">輔翼明細無此商品</span>':esc(x.plan||'（空白）')}</td></tr>`).join('')}</tbody></table></div></details></div>`:'';
+  const nogHtml=nog.length?`<div class="msg w">官網可售量 > 0，但這 ${nog.length} 個條碼在輔翼商品資料（GoodsDetails）找不到，無法判斷要不要下架，請人工確認：<details><summary>展開 ${nog.length} 筆</summary>${nog.map(x=>`${esc(x.bc)}　官網 ${x.d}`).join('<br>')}</details></div>`:'';
+  const zeroHtml=box('o','沒下架：官網可售量（D 欄）> 0，輔翼已經沒庫存，企劃單位也不是預購，請下架',over,'up')+box('p','開預購販售：官網可售量（D 欄）> 0、輔翼沒庫存，但企劃單位是預購，請確認是否照常預購',pre,'up')+nogHtml+box('z','官網已上架，但官網可售量（D 欄）≤ 0，輔翼卻有可售量',zero,'down');
+  const bindZero=()=>{for(const [id,list] of [['o',over],['p',pre],['z',zero]]){if(!list.length)continue;$(id+'ta').value=list.map(x=>x.bc+','+x.sale+','+x.lc).join('\n');$(id+'copy').onclick=()=>copyText($(id+'copy'),$(id+'ta').value,list.length,'一鍵複製')}};
   if(!lrows.length){$('lout').innerHTML=h+'<div class="msg">有可售量的商品，官網都已經上架了。</div>'+zeroHtml;bindZero();return}
   h+=`<div class="bar"><button class="main" id="lcopy">複製未上架條碼</button><span class="fmt">一行一個條碼，方便貼給上架同仁</span></div>
   <input id="lq" class="search" type="search" placeholder="輸入條碼、商品代號或品名關鍵字">

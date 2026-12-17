@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>退購物金對帳工具</title>
-<meta name="claude:search" content="退購物金對帳工具。步驟一：上傳官網電腦報表與手機報表（CSV，欄位含訂單編號、訂單日期、會員編號、收件人名稱、訂單原始金額、退貨退回購物金、實際金額），檢查訂單編號是否在同一報表內重複、或同時出現在電腦與手機兩份報表。步驟二：上傳艾客特、輔翼的退款購物金檔（Excel，欄位訂單編號、退貨退回購物金），以訂單編號比對步驟一的官網資料，檢查退貨退回購物金金額是否相符，列出不一致與官網查無此單號的明細，可下載 CSV。">
+<meta name="claude:search" content="退購物金對帳工具。步驟一：上傳官網電腦報表與手機報表（CSV，欄位含訂單編號、訂單日期、會員編號、收件人名稱、訂單原始金額、退貨退回購物金、實際金額），檢查訂單編號是否在同一報表內重複、或同時出現在電腦與手機兩份報表。步驟二：上傳艾客特、輔翼的退款購物金檔（Excel，欄位訂單編號、退貨退回購物金），以訂單編號比對步驟一的官網資料，檢查退貨退回購物金金額是否相符，只列出不一致的明細（官網查無此單號視為全額退貨，廠商不可請款，不列出），可下載 CSV。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -341,38 +341,41 @@ function buildMatch(){
   let h='<div class="stats">';
   for(const k of['艾客特','輔翼']){
     const s=srcStats[k];if(!s)continue;
-    h+=`<span><b>${k}</b>合計 <b>${s.total.toLocaleString()}</b> 筆，<span class="g">一致 <b>${s.ok.toLocaleString()}</b></span>、<span class="w">不一致 <b>${s.bad.toLocaleString()}</b></span>、<span class="w">官網找不到 <b>${s.nf.toLocaleString()}</b></span>${s.dupCount?`、檔案內重複訂單編號 <b>${s.dupCount}</b> 組`:''}</span>`;
+    h+=`<span><b>${k}</b>合計 <b>${s.total.toLocaleString()}</b> 筆，<span class="g">一致 <b>${s.ok.toLocaleString()}</b></span>、<span class="w">不一致 <b>${s.bad.toLocaleString()}</b></span>、官網找不到（全額退貨，不列入下方明細）<b>${s.nf.toLocaleString()}</b>${s.dupCount?`、檔案內重複訂單編號 <b>${s.dupCount}</b> 組`:''}</span>`;
   }
   h+='</div>';
+  const badTotal=matchRows.filter(r=>r.status==='不一致').length;
+  if(!badTotal){
+    h+='<div class="msg">退貨退回購物金全部一致，沒有需要列出的不一致筆數。</div>';
+    $('matchOut').innerHTML=h;
+    return;
+  }
   h+=`<div class="bar">
-    <button class="main" id="mDl">下載全部比對結果 CSV</button>
+    <button class="main" id="mDl">下載不一致清單 CSV</button>
     <select id="mSrc" class="search"><option value="">全部來源</option><option value="艾客特">艾客特</option><option value="輔翼">輔翼</option></select>
-    <select id="mStat" class="search"><option value="">只看有問題</option><option value="全部">全部結果</option></select>
     <input id="mQ" class="search q" type="search" placeholder="輸入訂單編號或收件人關鍵字">
   </div>
   <div class="scroll"><table><thead><tr><th>來源</th><th>訂單編號</th><th>收件人</th><th class="n">退款購物金（廠商檔）</th><th class="n">官網退貨退回購物金</th><th>比對結果</th><th class="n">差額</th></tr></thead><tbody id="mTb"></tbody></table></div>
   <div class="hint" id="mHint"></div>`;
   $('matchOut').innerHTML=h;
   $('mDl').onclick=()=>{
-    downloadCsv('艾客特輔翼退款購物金比對結果.csv',
+    const bad=matchRows.filter(r=>r.status==='不一致');
+    downloadCsv('艾客特輔翼退款購物金不一致清單.csv',
       ['來源','訂單編號','收件人','退款購物金(廠商檔)','官網退貨退回購物金','比對結果','差額'],
-      matchRows.map(r=>[r.src,r.orderNo,r.name,r.amt,r.webAmt,r.status,r.diff]));
+      bad.map(r=>[r.src,r.orderNo,r.name,r.amt,r.webAmt,r.status,r.diff]));
   };
   $('mSrc').addEventListener('change',matchList);
-  $('mStat').addEventListener('change',matchList);
   $('mQ').addEventListener('input',matchList);
   matchList();
 }
 function matchList(){
   const src=$('mSrc')?.value||'';
-  const statMode=$('mStat')?.value||'';
   const q=($('mQ')?.value||'').trim().toLowerCase();
-  let f=matchRows;
+  let f=matchRows.filter(r=>r.status==='不一致');
   if(src)f=f.filter(r=>r.src===src);
-  if(statMode!=='全部')f=f.filter(r=>r.status!=='一致');
   if(q)f=f.filter(r=>r.orderNo.toLowerCase().includes(q)||r.name.toLowerCase().includes(q));
-  $('mTb').innerHTML=f.slice(0,500).map(r=>`<tr><td><span class="pill m">${esc(r.src)}</span></td><td>${esc(r.orderNo)}</td><td class="name">${esc(r.name)}</td><td class="n">${r.amt}</td><td class="n">${esc(r.webAmt)}</td><td class="${r.status==='一致'?'ok':'bad'}">${esc(r.status)}</td><td class="n">${r.diff}</td></tr>`).join('')||'<tr><td colspan="7">查無資料</td></tr>';
-  $('mHint').textContent=f.length>500?`共 ${f.length.toLocaleString()} 筆，僅顯示前 500 筆，請輸入關鍵字或切換篩選縮小範圍`:`共 ${f.length.toLocaleString()} 筆（預設只顯示不一致／官網找不到，選「全部結果」可看到一致的筆數）`;
+  $('mTb').innerHTML=f.slice(0,500).map(r=>`<tr><td><span class="pill m">${esc(r.src)}</span></td><td>${esc(r.orderNo)}</td><td class="name">${esc(r.name)}</td><td class="n">${r.amt}</td><td class="n">${esc(r.webAmt)}</td><td class="bad">${esc(r.status)}</td><td class="n">${r.diff}</td></tr>`).join('')||'<tr><td colspan="7">查無資料</td></tr>';
+  $('mHint').textContent=f.length>500?`共 ${f.length.toLocaleString()} 筆不一致，僅顯示前 500 筆，請輸入關鍵字縮小範圍`:`共 ${f.length.toLocaleString()} 筆不一致`;
 }
 }
 </script>

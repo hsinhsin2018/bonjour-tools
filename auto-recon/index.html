@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 資安：connect-src 'none' 禁止網頁對任何外部網址發送資料（fetch / XHR / WebSocket 全部封鎖），
+     只允許從兩個 CDN 載入程式庫本身。所有檔案都只在瀏覽器記憶體內處理。 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.sheetjs.com https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>BONJOUR 女人愛買鞋 - 自動對帳系統</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<style>
+  :root{
+    --bg:#fcfaf8; --card:#ffffff; --ink:#3d3a38; --muted:#8a8480; --line:#eee8e3;
+    --brand:#a30000; --brand-dark:#7a0000; --brand-soft:#fbeeee;
+    --ok:#0b7a55; --ok-bg:#e8f7ef; --err:#c92a2a; --err-bg:#fff1f1; --warn:#a15c00; --warn-bg:#fff6e5;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;
+       font-size:15px;line-height:1.55}
+  .wrap{max-width:1280px;margin:0 auto;padding:28px 22px 60px}
+  header.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;
+             border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:22px}
+  .brand-eyebrow{font-size:12px;letter-spacing:3px;color:var(--brand);font-weight:600}
+  h1{margin:4px 0 0;font-weight:400;font-size:26px;letter-spacing:1px}
+  .privacy{font-size:12.5px;color:var(--ok);background:var(--ok-bg);padding:6px 12px;border-radius:20px}
+
+  /* steps */
+  .steps{display:flex;gap:10px;margin-bottom:22px;flex-wrap:wrap}
+  .step{flex:1;min-width:180px;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;
+        background:#f4f0ec;color:var(--muted);font-size:14px}
+  .step .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#e3ddd7;color:#fff;font-weight:600;font-size:13px}
+  .step.active{background:var(--brand-soft);color:var(--brand)} .step.active .n{background:var(--brand)}
+  .step.done{color:var(--ok)} .step.done .n{background:var(--ok)}
+
+  section.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;margin-bottom:20px;
+               box-shadow:0 2px 10px rgba(60,40,30,.03)}
+  section.card h2{margin:0 0 4px;font-size:18px;font-weight:500}
+  .sub{color:var(--muted);font-size:13.5px;margin:0 0 16px}
+
+  /* drop zones */
+  .drops{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  @media (max-width:860px){.drops{grid-template-columns:1fr}}
+  .drop{border:1.5px dashed #d9cfc7;border-radius:12px;padding:18px 16px;background:#fdfbf9;cursor:pointer;transition:.15s;min-height:150px;
+        display:flex;flex-direction:column}
+  .drop:hover,.drop.over{border-color:var(--brand);background:var(--brand-soft)}
+  .drop .t{font-weight:600;font-size:15px}
+  .drop .d{color:var(--muted);font-size:12.5px;margin:2px 0 10px}
+  .drop .hint{margin-top:auto;font-size:12.5px;color:var(--muted)}
+  .filelist{list-style:none;padding:0;margin:0 0 8px;display:flex;flex-direction:column;gap:6px}
+  .filelist li{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;border:1px solid var(--line);
+               border-radius:8px;padding:5px 8px;font-size:13px}
+  .filelist li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .x{border:none;background:none;color:#b7aea7;cursor:pointer;font-size:16px;line-height:1;padding:0 2px}
+  .x:hover{color:var(--err)}
+  input[type=file]{display:none}
+
+  /* buttons */
+  .btn{border:none;border-radius:22px;padding:10px 22px;font-size:14.5px;cursor:pointer;transition:.2s;font-family:inherit}
+  .btn-primary{background:var(--brand);color:#fff} .btn-primary:hover{background:var(--brand-dark)}
+  .btn-primary:disabled{background:#d6c9c4;cursor:not-allowed}
+  .btn-ghost{background:#f1ece8;color:var(--ink)} .btn-ghost:hover{background:#e6dfd9}
+  .btn-dark{background:#555;color:#fff} .btn-dark:hover{background:#333}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px}
+
+  /* mapping */
+  .maps{display:flex;flex-direction:column;gap:12px}
+  .map{border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .map-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .map-head b{font-weight:600}
+  .meta{color:var(--muted);font-size:12.5px}
+  .fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+  .field label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:3px}
+  .field select{width:100%;padding:7px 9px;border-radius:8px;border:1px solid #ddd3cb;background:#fff;font-size:14px;font-family:inherit}
+  .field.missing select{border-color:var(--err);background:var(--err-bg)}
+  .badge{display:inline-block;padding:2px 9px;border-radius:12px;font-size:12px;font-weight:500}
+  .b-ok{background:var(--ok-bg);color:var(--ok)} .b-err{background:var(--err-bg);color:var(--err)} .b-warn{background:var(--warn-bg);color:var(--warn)}
+  .notes{margin:10px 0 0;padding:0;list-style:none;font-size:13px}
+  .notes li{padding:3px 0}
+  .msg{padding:10px 14px;border-radius:10px;font-size:14px;margin-top:12px}
+  .msg-err{background:var(--err-bg);color:var(--err)} .msg-warn{background:var(--warn-bg);color:var(--warn)} .msg-ok{background:var(--ok-bg);color:var(--ok)}
+  .srcpick{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:14px;margin-top:12px;padding:10px 14px;background:var(--warn-bg);border-radius:10px}
+
+  /* KPI */
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px}
+  @media (max-width:860px){.kpis{grid-template-columns:repeat(2,1fr)}}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff}
+  .kpi .l{font-size:12.5px;color:var(--muted)}
+  .kpi .v{font-size:28px;font-weight:300;margin-top:2px}
+  .kpi.ok .v{color:var(--ok)} .kpi.err .v{color:var(--err)}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .chip{font-size:12.5px;padding:4px 11px;border-radius:14px;background:#f4f0ec;color:var(--ink)}
+  .chip b{font-weight:600}
+
+  /* toolbar + table */
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .search{flex:1;min-width:220px;padding:9px 14px;border-radius:22px;border:1px solid #ddd3cb;font-size:14px;font-family:inherit;background:#fff}
+  .seg{display:inline-flex;background:#f1ece8;border-radius:22px;padding:3px}
+  .seg button{border:none;background:none;padding:6px 14px;border-radius:18px;font-size:13.5px;cursor:pointer;color:var(--muted);font-family:inherit}
+  .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  select.small{padding:7px 10px;border-radius:18px;border:1px solid #ddd3cb;font-size:13.5px;background:#fff;font-family:inherit}
+  .tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:12px;max-height:640px}
+  table{width:100%;border-collapse:collapse;background:#fff;font-size:14px}
+  th{position:sticky;top:0;background:#f8f6f4;color:#857d77;font-weight:500;font-size:12.5px;letter-spacing:.5px;text-align:left;
+     padding:11px 12px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none}
+  th:hover{color:var(--ink)}
+  th .arr{font-size:10px;margin-left:3px;opacity:.7}
+  td{padding:9px 12px;border-bottom:1px solid #f5f1ee;white-space:nowrap}
+  tr.row-err td:first-child{box-shadow:inset 3px 0 0 var(--err)}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .nval{color:#b9b1ab;font-style:italic}
+  .tag{padding:2px 9px;border-radius:12px;font-size:12px;font-weight:500}
+  .tag.ok{background:var(--ok-bg);color:var(--ok)} .tag.err{background:var(--err-bg);color:var(--err)}
+  .copy{background:#555;border:none;border-radius:14px;padding:2px 9px;cursor:pointer;font-size:11px;color:#fff;margin-left:8px}
+  .copy:hover{background:#333}
+  .pager{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+  .pager .btn{padding:5px 14px;font-size:13px}
+  .hidden{display:none!important}
+  .spinner{display:inline-block;width:14px;height:14px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;
+           animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  footer{color:#b0a7a0;font-size:12px;text-align:center;margin-top:30px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="brand-eyebrow">BONJOUR</div>
+      <h1>BONJOUR 女人愛買鞋 - 自動對帳系統</h1>
+    </div>
+    <div class="privacy">🔒 所有檔案僅在本機瀏覽器處理，不會上傳</div>
+  </header>
+
+  <div class="steps">
+    <div class="step active" id="st1"><span class="n">1</span>上傳檔案</div>
+    <div class="step" id="st2"><span class="n">2</span>檢查欄位與對帳</div>
+    <div class="step" id="st3"><span class="n">3</span>檢視結果與下載</div>
+  </div>
+
+  <div id="libErr" class="msg msg-err hidden">⚠️ 無法載入 Excel 程式庫（SheetJS / ExcelJS）。請確認電腦已連上網路後重新整理頁面。（程式庫只是工具程式，您的資料不會因此上傳。）</div>
+
+  <!-- STEP 1 -->
+  <section class="card">
+    <h2>① 上傳原始資料</h2>
+    <p class="sub">可直接把檔案拖曳到方框內，或點方框選擇檔案。每一區都可放多個檔案。</p>
+    <div class="drops">
+      <div class="drop" data-kind="erp">
+        <div class="t">1️⃣ ERP 訂單</div>
+        <div class="d">CSV（亦可 .xlsx / .xls），可多檔</div>
+        <ul class="filelist"></ul>
+        <div class="hint">＋ 拖曳或點擊加入</div>
+        <input type="file" multiple accept=".csv,.xlsx,.xls">
+      </div>
+      <div class="drop" data-kind="lp">
+        <div class="t">2️⃣ LINE Pay / 金流報表</div>
+        <div class="d">Excel（.xlsx / .xls）或 CSV，可多檔</div>
+        <ul class="filelist"></ul>
+        <div class="hint">＋ 拖曳或點擊加入</div>
+        <input type="file" multiple accept=".xlsx,.xls,.csv">
+      </div>
+      <div class="drop" data-kind="bk">
+        <div class="t">3️⃣ 銀行 TXT</div>
+        <div class="d">銀行對帳文字檔（.txt），可多檔</div>
+        <ul class="filelist"></ul>
+        <div class="hint">＋ 拖曳或點擊加入</div>
+        <input type="file" multiple accept=".txt">
+      </div>
+    </div>
+  </section>
+
+  <!-- STEP 2 -->
+  <section class="card hidden" id="sec2">
+    <h2>② 欄位檢查與對應</h2>
+    <p class="sub">系統已依「欄位名稱」自動比對。紅框代表找不到必要欄位，請從下拉選單指定；非必要欄位缺少時會自動略過。</p>
+    <div class="maps" id="maps"></div>
+    <div id="srcPick" class="srcpick hidden">
+      <b>金流來源：</b>
+      <label><input type="radio" name="paysrc" value="bk" checked> 只用銀行 TXT（與原程式相同）</label>
+      <label><input type="radio" name="paysrc" value="lp"> 只用 LINE Pay</label>
+      <label><input type="radio" name="paysrc" value="both"> 兩者合併</label>
+    </div>
+    <div id="runMsg"></div>
+    <div class="actions">
+      <button class="btn btn-primary" id="runBtn">🚀 開始自動化對帳與驗證</button>
+      <button class="btn btn-ghost" id="resetBtn">清除全部重來</button>
+    </div>
+  </section>
+
+  <!-- STEP 3 -->
+  <section class="card hidden" id="sec3">
+    <h2>③ 對帳結果</h2>
+    <p class="sub" id="resTime"></p>
+    <div class="kpis">
+      <div class="kpi"><div class="l">處理總筆數</div><div class="v" id="kTotal">0</div></div>
+      <div class="kpi ok"><div class="l">完全無誤</div><div class="v" id="kOk">0</div></div>
+      <div class="kpi err"><div class="l">需處理異常</div><div class="v" id="kErr">0</div></div>
+      <div class="kpi"><div class="l">金額差異合計</div><div class="v" id="kDiff">0</div></div>
+    </div>
+    <div class="chips" id="chips"></div>
+
+    <div class="toolbar">
+      <input class="search" id="q" placeholder="🔍 搜尋訂單編號（可貼上部分號碼）">
+      <div class="seg" id="seg">
+        <button data-f="all" class="on">全部資料</button>
+        <button data-f="err">異常訂單</button>
+      </div>
+      <select class="small" id="statusSel"><option value="">所有狀態</option></select>
+    </div>
+    <div class="tbl-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+    <div class="pager">
+      <span id="pgInfo"></span>
+      <span>
+        <button class="btn btn-ghost" id="pgPrev">‹ 上一頁</button>
+        <button class="btn btn-ghost" id="pgNext">下一頁 ›</button>
+      </span>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" id="dlBtn">📥 下載對帳報表（.xlsx）</button>
+      <button class="btn btn-dark" id="copyErrBtn">📋 複製全部異常訂單編號</button>
+      <span class="meta">報表含三個工作表：摘要、異常訂單、全部資料</span>
+    </div>
+  </section>
+
+  <footer>BONJOUR 女人愛買鞋 · 自動對帳與載具驗證 · 本頁不會連線傳送任何資料</footer>
+</div>
+
+<script>
+'use strict';
+/* =====================================================================
+ * 1. 清洗與驗證（移植自 app.py）
+ * ===================================================================== */
+const FW_DIGITS = '０１２３４５６７８９';
+const isMissing = v => v === null || v === undefined || (typeof v === 'number' && Number.isNaN(v));
+
+// clean_string：去前後空白、移除 ' ‘ ’、全形數字轉半形
+function cleanString(val){
+  if (isMissing(val)) return val;
+  let s = String(val).trim().replace(/['‘’]/g, '');
+  s = s.replace(/[０-９]/g, ch => String(FW_DIGITS.indexOf(ch)));
+  return s;
+}
+
+// Python str.strip(chars)
+function stripChars(s, chars){
+  let a = 0, b = s.length;
+  while (a < b && chars.includes(s[a])) a++;
+  while (b > a && chars.includes(s[b-1])) b--;
+  return s.slice(a, b);
+}
+
+// check_barcode：手機載具驗證
+function checkBarcode(rawVal){
+  const originalClean = stripChars(isMissing(rawVal) ? '' : String(rawVal), "'\"");
+  const core = originalClean.trim();
+  if (!core || ['0','無','none','','nan'].includes(core.toLowerCase())) return '';
+  let msg = '';
+  if (core !== originalClean) msg = '❌ 前後含空格';
+  else if (/[a-z]/.test(core)) msg = '❌ 含小寫字母';
+  else if (/[\uFF01-\uFF5E\u3000]/.test(core)) msg = '❌ 含全形字元';
+  if (msg) return msg;
+  if (!core.startsWith('/')) msg = '❌ 開頭非 /';
+  else if ([...core].length !== 8) msg = '❌ 長度非 8 碼';
+  else if (!/^[0-9A-Z.+\-]{7}$/.test(core.slice(1))) msg = '❌ 後 7 碼格式不符';
+  return msg || '✅ 正確';
+}
+
+// get_best_barcode_status：同一訂單多列時，只要有一列正確就算正確
+function bestBarcodeStatus(list){
+  const s = list.filter(x => !isMissing(x) && String(x).trim() !== '').map(String);
+  if (s.some(x => x.includes('✅'))) return '✅ 正確';
+  for (const x of s) if (x.includes('❌')) return x;
+  return '';
+}
+
+// 數字轉換（相當於 pd.to_numeric(errors='coerce')，另外容許千分位逗號與 $ 符號）
+function toNumber(v){
+  if (isMissing(v)) return NaN;
+  if (typeof v === 'number') return v;
+  const s = String(v).trim().replace(/[,\s$＄]|NT\$?/g, '');
+  if (s === '' || !/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s)) return NaN;
+  return Number(s);
+}
+
+// 訂單編號正規化：轉字串並移除結尾 .0（同 astype(str).str.replace(r'\.0$','')）
+function normId(v){
+  if (isMissing(v)) return '';
+  let s = (typeof v === 'number') ? (Number.isInteger(v) ? v.toFixed(0) : String(v)) : String(v);
+  return s.replace(/\.0$/, '');
+}
+
+/* =====================================================================
+ * 2. 檔案讀取
+ * ===================================================================== */
+// 依序嘗試 UTF-8（嚴格）→ Big5/CP950
+function decodeText(buf){
+  try { return new TextDecoder('utf-8', {fatal:true}).decode(buf); }
+  catch(e){ return new TextDecoder('big5').decode(buf); }
+}
+
+// 模擬 Python csv.reader(delimiter=',', quotechar="'", skipinitialspace=True)
+function parsePyCsv(text, delim=',', quote="'"){
+  text = text.replace(/\r\n?/g, '\n');
+  const rows = []; let row = [], field = '', state = 'SR';
+  const saveField = () => { row.push(field); field = ''; };
+  const endRow = () => { rows.push(row); row = []; };
+  for (let i = 0; i < text.length; i++){
+    const c = text[i];
+    switch (state){
+      case 'SR':
+        if (c === '\n'){ rows.push([]); break; }
+        state = 'SF'; // fallthrough
+      case 'SF':
+        if (c === quote) state = 'Q';
+        else if (c === ' ') { /* skipinitialspace */ }
+        else if (c === delim) saveField();
+        else if (c === '\n') { saveField(); endRow(); state = 'SR'; }
+        else { field += c; state = 'F'; }
+        break;
+      case 'F':
+        if (c === delim){ saveField(); state = 'SF'; }
+        else if (c === '\n'){ saveField(); endRow(); state = 'SR'; }
+        else field += c;
+        break;
+      case 'Q':
+        if (c === quote) state = 'QQ'; else field += c;
+        break;
+      case 'QQ':
+        if (c === quote){ field += c; state = 'Q'; }
+        else if (c === delim){ saveField(); state = 'SF'; }
+        else if (c === '\n'){ saveField(); endRow(); state = 'SR'; }
+        else { field += c; state = 'F'; }
+        break;
+    }
+  }
+  if (state !== 'SR'){ saveField(); endRow(); }
+  return rows.filter(r => r.length > 0);
+}
+
+// 讀取 Excel / CSV(標準格式) 為二維陣列
+function readSheetRows(buf, name, preferCols){
+  const isCsv = /\.csv$/i.test(name);
+  const wb = isCsv ? XLSX.read(decodeText(buf), {type:'string', raw:true})
+                   : XLSX.read(buf, {type:'array'});
+  // 選擇含有目標欄位的工作表；沒有就用第一個
+  let best = null;
+  for (const sn of wb.SheetNames){
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1, raw:true, defval:null, blankrows:false});
+    const hr = findHeaderRow(rows, preferCols);
+    if (hr.hit){ best = {sheet:sn, rows, headerRow:hr.idx}; break; }
+    if (!best) best = {sheet:sn, rows, headerRow:hr.idx};
+  }
+  return best || {sheet:'', rows:[], headerRow:0};
+}
+
+// 在前 30 列中尋找包含目標欄位名稱的標題列
+function findHeaderRow(rows, preferCols){
+  for (let i = 0; i < Math.min(rows.length, 30); i++){
+    const cells = (rows[i] || []).map(c => cleanString(isMissing(c) ? '' : String(c)));
+    if (preferCols.some(p => cells.includes(p))) return {idx:i, hit:true};
+  }
+  const first = rows.findIndex(r => r && r.some(c => !isMissing(c) && String(c).trim() !== ''));
+  return {idx: Math.max(first, 0), hit:false};
+}
+
+const baseName = n => n.replace(/\.[^.]+$/, '');
+
+/* =====================================================================
+ * 3. 狀態管理
+ * ===================================================================== */
+const state = {
+  files: {erp:[], lp:[], bk:[]},   // {file, id}
+  parsed: {},                       // id -> 解析資訊（標題、對應）
+  results: null,
+  view: {filter:'all', q:'', status:'', page:0, sortKey:'訂單編號', sortDir:1},
+};
+let fileSeq = 0;
+const PAGE = 200;
+
+/* ERP 欄位定義 */
+const ERP_FIELDS = [
+  {key:'id',  label:'訂單編號', required:true,  find: h => h.indexOf('訂單編號')},
+  {key:'amt', label:'實付金額', required:true,  find: h => h.indexOf('實付金額')},
+  {key:'bc',  label:'手機載具', required:false, find: h => h.findIndex(c => c.includes('載具'))},
+];
+/* LINE Pay 欄位定義（原程式：訂單號碼→訂單編號、折扣後交易金額→金流金額） */
+const LP_FIELDS = [
+  {key:'id',  label:'訂單號碼', required:true, find: h => firstIdx(h, ['訂單號碼','訂單編號'])},
+  {key:'amt', label:'折扣後交易金額', required:true, find: h => firstIdx(h, ['折扣後交易金額','金流金額'])},
+];
+function firstIdx(h, names){ for (const n of names){ const i = h.indexOf(n); if (i >= 0) return i; } return -1; }
+
+/* =====================================================================
+ * 4. 上傳區
+ * ===================================================================== */
+document.querySelectorAll('.drop').forEach(zone => {
+  const kind = zone.dataset.kind, input = zone.querySelector('input');
+  zone.addEventListener('click', e => { if (!e.target.closest('.x')) input.click(); });
+  input.addEventListener('change', () => { const fs = [...input.files]; input.value = ''; addFiles(kind, fs); });
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+  zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('over'); addFiles(kind, e.dataTransfer.files); });
+});
+// 避免檔案拖到方框外時瀏覽器直接開啟檔案
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+
+const ACCEPT = {erp:/\.(csv|xlsx|xls)$/i, lp:/\.(xlsx|xls|csv)$/i, bk:/\.txt$/i};
+async function addFiles(kind, fileList){
+  const rejected = [];
+  for (const f of [...fileList]){
+    if (!ACCEPT[kind].test(f.name)){ rejected.push(f.name); continue; }
+    if (state.files[kind].some(x => x.file.name === f.name && x.file.size === f.size)) continue;
+    const id = 'f' + (++fileSeq);
+    state.files[kind].push({file:f, id});
+    try { await inspectFile(kind, f, id); }
+    catch(err){ state.parsed[id] = {error: '無法讀取：' + err.message}; }
+  }
+  if (rejected.length) alert('以下檔案格式不符此區，已略過：\n' + rejected.join('\n'));
+  refreshUI();
+}
+
+function removeFile(kind, id){
+  state.files[kind] = state.files[kind].filter(x => x.id !== id);
+  delete state.parsed[id];
+  refreshUI();
+}
+
+// 讀取檔案標題並自動對應欄位
+async function inspectFile(kind, f, id){
+  const buf = new Uint8Array(await f.arrayBuffer());
+  if (kind === 'bk'){
+    const text = decodeText(buf);
+    const n = [...text.matchAll(/(\d{15})(\d{8})/g)].length;
+    state.parsed[id] = {kind, text, count:n};
+    return;
+  }
+  let header, rows, extra = '';
+  if (kind === 'erp' && /\.csv$/i.test(f.name)){
+    const lines = parsePyCsv(decodeText(buf));
+    header = (lines[0] || []).map(cleanString);
+    rows = lines.slice(1);
+  } else {
+    const prefer = kind === 'erp' ? ['訂單編號','實付金額'] : ['訂單號碼','折扣後交易金額','訂單編號'];
+    const s = readSheetRows(buf, f.name, prefer);
+    const raw = s.rows;
+    header = (raw[s.headerRow] || []).map(c => cleanString(isMissing(c) ? '' : String(c)));
+    while (header.length && header[header.length-1] === '') header.pop();
+    rows = raw.slice(s.headerRow + 1).map(r => {
+      r = r || [];
+      let last = r.length - 1;
+      while (last >= 0 && (isMissing(r[last]) || String(r[last]).trim() === '')) last--;
+      const out = r.slice(0, Math.max(header.length, last + 1));
+      while (out.length < header.length) out.push(null);
+      return out;
+    }).filter(r => r.some(c => !isMissing(c) && String(c).trim() !== ''));
+    if (s.sheet) extra = `工作表「${s.sheet}」` + (s.headerRow ? `，標題在第 ${s.headerRow+1} 列` : '');
+  }
+  const defs = kind === 'erp' ? ERP_FIELDS : LP_FIELDS;
+  const map = {};
+  defs.forEach(d => map[d.key] = d.find(header));
+  state.parsed[id] = {kind, header, rows, map, extra, isCsv: /\.csv$/i.test(f.name)};
+}
+
+/* =====================================================================
+ * 5. 介面更新
+ * ===================================================================== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function refreshUI(){
+  // 檔案清單
+  document.querySelectorAll('.drop').forEach(zone => {
+    const kind = zone.dataset.kind;
+    zone.querySelector('.filelist').innerHTML = state.files[kind].map(x =>
+      `<li><span title="${esc(x.file.name)}">📄 ${esc(x.file.name)}</span><button class="x" data-kind="${kind}" data-id="${x.id}" title="移除">×</button></li>`).join('');
+  });
+  document.querySelectorAll('.filelist .x').forEach(b => b.onclick = e => { e.stopPropagation(); removeFile(b.dataset.kind, b.dataset.id); });
+
+  const any = state.files.erp.length + state.files.lp.length + state.files.bk.length > 0;
+  $('#sec2').classList.toggle('hidden', !any);
+  $('#srcPick').classList.toggle('hidden', !(state.files.lp.length && state.files.bk.length));
+  renderMaps();
+  setStep(state.results ? 3 : any ? 2 : 1);
+}
+
+function setStep(n){
+  [1,2,3].forEach(i => {
+    const el = $('#st'+i);
+    el.classList.toggle('active', i === n);
+    el.classList.toggle('done', i < n);
+  });
+}
+
+function renderMaps(){
+  const html = [];
+  for (const kind of ['erp','lp','bk']){
+    for (const {file, id} of state.files[kind]){
+      const p = state.parsed[id];
+      const label = {erp:'ERP 訂單', lp:'LINE Pay / 金流', bk:'銀行 TXT'}[kind];
+      if (!p){ continue; }
+      if (p.error){
+        html.push(`<div class="map"><div class="map-head"><b>${esc(file.name)}</b><span class="badge b-err">讀取失敗</span></div><div class="meta">${esc(p.error)}</div></div>`);
+        continue;
+      }
+      if (kind === 'bk'){
+        html.push(`<div class="map"><div class="map-head"><div><b>${esc(file.name)}</b> <span class="meta">· ${label}</span></div>
+          <span class="badge ${p.count ? 'b-ok' : 'b-err'}">${p.count ? `辨識到 ${p.count} 筆交易` : '找不到符合格式的交易'}</span></div>
+          <div class="meta">格式：15 碼訂單編號 + 8 碼金額${p.count ? '' : '。請確認檔案是否為銀行對帳 TXT。'}</div></div>`);
+        continue;
+      }
+      const defs = kind === 'erp' ? ERP_FIELDS : LP_FIELDS;
+      const missingReq = defs.filter(d => d.required && p.map[d.key] < 0);
+      const opts = sel => `<option value="-1">${'— 請選擇 —'}</option>` + p.header.map((h,i) =>
+        `<option value="${i}" ${i===sel?'selected':''}>${esc(h || `（第 ${i+1} 欄，無標題）`)}</option>`).join('');
+      const fields = defs.map(d => {
+        const sel = p.map[d.key];
+        const optional = !d.required;
+        const optHtml = optional
+          ? `<option value="-1">（不檢查${esc(d.label)}）</option>` + p.header.map((h,i) => `<option value="${i}" ${i===sel?'selected':''}>${esc(h || `（第 ${i+1} 欄）`)}</option>`).join('')
+          : opts(sel);
+        return `<div class="field ${d.required && sel < 0 ? 'missing' : ''}">
+          <label>${esc(d.label)}${d.required ? ' <span style="color:var(--err)">*必要</span>' : '（選用）'}</label>
+          <select data-id="${id}" data-key="${d.key}">${optHtml}</select></div>`;
+      }).join('');
+      const notes = [];
+      defs.filter(d => !d.required && p.map[d.key] < 0).forEach(d =>
+        notes.push(`<li><span class="badge b-warn">提示</span> 找不到「${esc(d.label)}」欄位，將略過載具檢查（不影響金額對帳）。</li>`));
+      if (!p.rows.length) notes.push(`<li><span class="badge b-err">注意</span> 此檔案沒有資料列。</li>`);
+      const status = missingReq.length
+        ? `<span class="badge b-err">缺少 ${missingReq.map(d=>d.label).join('、')}</span>`
+        : `<span class="badge b-ok">欄位齊全</span>`;
+      html.push(`<div class="map"><div class="map-head"><div><b>${esc(file.name)}</b> <span class="meta">· ${label} · ${p.rows.length} 列 · ${p.header.length} 欄${p.extra ? ' · '+esc(p.extra) : ''}</span></div>${status}</div>
+        <div class="fields">${fields}</div>${notes.length ? `<ul class="notes">${notes.join('')}</ul>` : ''}</div>`);
+    }
+  }
+  $('#maps').innerHTML = html.join('');
+  document.querySelectorAll('#maps select').forEach(s => s.onchange = () => {
+    state.parsed[s.dataset.id].map[s.dataset.key] = parseInt(s.value, 10);
+    $('#runMsg').innerHTML = '';
+    renderMaps();
+  });
+}
+
+/* =====================================================================
+ * 6. 對帳主流程（移植自 app.py 主程式）
+ * ===================================================================== */
+// robust_load_csv 的列處理（含「欄位錯位時從右側對齊」邏輯）
+function erpRowsFromParsed(p, srcName){
+  const header = p.header, idxId = p.map.id, idxAmt = p.map.amt, idxBc = p.map.bc;
+  const distAmt = header.length - idxAmt;
+  const distBc = idxBc >= 0 ? header.length - idxBc : -1;
+  const str = v => isMissing(v) ? '' : (typeof v === 'number' && Number.isInteger(v) ? v.toFixed(0) : String(v));
+  const out = [];
+  for (const row0 of p.rows){
+    const row = row0.map(str);
+    if (row.length <= idxId) continue;
+    const orderId = cleanString(row[idxId]);
+    let amount;
+    if (row.length === header.length) amount = cleanString(row[idxAmt]);
+    else if (row.length > header.length){
+      const t = row.length - distAmt;
+      amount = (t >= 0 && t < row.length) ? cleanString(row[t]) : cleanString(row[idxAmt]);
+    } else amount = idxAmt < row.length ? cleanString(row[idxAmt]) : '0';
+    const hasGold = row.join('').includes('購物金');
+    let bc = '';
+    if (idxBc !== -1){
+      let raw = '';
+      if (row.length === header.length) raw = row[idxBc];
+      else if (row.length > header.length){
+        const t = row.length - distBc;
+        raw = (t >= 0 && t < row.length) ? row[t] : row[idxBc];
+      }
+      bc = checkBarcode(raw);
+    }
+    out.push({id: orderId, amt: amount, gold: hasGold, bc, src: srcName});
+  }
+  return out;
+}
+
+function getStatus(e, p, hasGold){
+  const eN = !isMissing(e), pN = !isMissing(p);
+  if (eN && !pN) return e === 0 ? ['購物金折抵', 0, '完全使用購物金'] : ['只在ERP', null, '金流缺失'];
+  if (!eN && pN) return ['只在金流', null, 'ERP缺失'];
+  const diff = Math.round((e - p) * 100) / 100;
+  if (diff === 0) return ['正常', 0, (e > 0 && hasGold) ? '部分使用購物金' : (e === 0 && hasGold) ? '完全使用購物金' : ''];
+  return ['金額不符', Number.isNaN(diff) ? null : diff, '數值落差'];
+}
+
+function isErrorRow(r){
+  const badStatus = !['正常','購物金折抵'].includes(r['狀態']);
+  const bc = r['載具檢查'];
+  const badBc = (bc !== '') && !(typeof bc === 'string' && bc.includes('✅'));  // 缺失值(null)也算異常，與原程式相同
+  return badStatus || badBc;
+}
+
+$('#runBtn').onclick = () => {
+  const msgBox = $('#runMsg'); msgBox.innerHTML = '';
+  const showMsg = (cls, t) => msgBox.innerHTML += `<div class="msg ${cls}">${t}</div>`;
+  if (!window.XLSX){ showMsg('msg-err', '⚠️ Excel 程式庫尚未載入，請確認網路連線後重新整理。'); return; }
+  if (!state.files.erp.length){ showMsg('msg-err', '⚠️ 請先上傳 ERP 檔案。'); return; }
+  if (!state.files.lp.length && !state.files.bk.length){ showMsg('msg-err', '⚠️ 請上傳金流檔案（LINE Pay 或銀行 TXT）。'); return; }
+
+  // 檢查必要欄位是否都已對應
+  const problems = [];
+  for (const kind of ['erp','lp']){
+    for (const {file, id} of state.files[kind]){
+      const p = state.parsed[id];
+      if (!p || p.error){ problems.push(`${file.name}：無法讀取`); continue; }
+      const defs = kind === 'erp' ? ERP_FIELDS : LP_FIELDS;
+      const miss = defs.filter(d => d.required && p.map[d.key] < 0).map(d => d.label);
+      if (miss.length) problems.push(`${file.name}：尚未指定「${miss.join('」、「')}」`);
+    }
+  }
+  if (problems.length){ showMsg('msg-err', '⚠️ 請先在上方完成欄位對應：<br>' + problems.map(esc).join('<br>')); return; }
+
+  const btn = $('#runBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>對帳引擎運作中…';
+  setTimeout(() => {
+    try { runReconcile(showMsg); }
+    catch(err){ console.error(err); showMsg('msg-err', '❌ 系統錯誤：' + esc(err.message)); }
+    finally { btn.disabled = false; btn.innerHTML = '🚀 開始自動化對帳與驗證'; }
+  }, 30);
+};
+
+function runReconcile(showMsg){
+  const warnings = [];
+  // --- ERP：讀取、合併、依訂單編號彙整 ---
+  const erpRaw = [];
+  for (const {file, id} of state.files.erp) erpRaw.push(...erpRowsFromParsed(state.parsed[id], baseName(file.name)));
+  const groups = new Map(); let erpBlank = 0;
+  for (const r of erpRaw){
+    const key = normId(r.id);
+    if (key === ''){ erpBlank++; continue; }
+    if (!groups.has(key)) groups.set(key, {amts:[], gold:false, bcs:[], srcs:[]});
+    const g = groups.get(key);
+    g.amts.push(toNumber(r.amt)); g.gold = g.gold || r.gold; g.bcs.push(r.bc);
+    if (!g.srcs.includes(r.src)) g.srcs.push(r.src);
+  }
+  const erp = new Map();
+  for (const [k, g] of groups){
+    const nums = g.amts.filter(n => !Number.isNaN(n));
+    erp.set(k, {amt: nums.length ? Math.max(...nums) : NaN, gold: g.gold, bc: bestBarcodeStatus(g.bcs), src: g.srcs.join(', ')});
+  }
+  if (erpBlank) warnings.push(`ERP 有 ${erpBlank} 列訂單編號空白，已略過。`);
+
+  // --- 金流 ---
+  let src = 'lp';
+  if (state.files.bk.length && state.files.lp.length) src = document.querySelector('input[name=paysrc]:checked').value;
+  else if (state.files.bk.length) src = 'bk';
+  const pay = []; let payBlank = 0;
+  if (src === 'bk' || src === 'both'){
+    for (const {id} of state.files.bk){
+      for (const m of state.parsed[id].text.matchAll(/(\d{15})(\d{8})/g)) pay.push({id: m[1], amt: parseInt(m[2], 10)});
+    }
+  }
+  if (src === 'lp' || src === 'both'){
+    for (const {id} of state.files.lp){
+      const p = state.parsed[id];
+      for (const r of p.rows){
+        const rawId = r[p.map.id];
+        const oid = normId(typeof rawId === 'string' ? cleanString(rawId) : rawId);
+        if (oid === '' ){ payBlank++; continue; }
+        const rawAmt = r[p.map.amt];
+        pay.push({id: oid, amt: toNumber(typeof rawAmt === 'string' ? cleanString(rawAmt) : rawAmt)});
+      }
+    }
+  }
+  if (payBlank) warnings.push(`金流報表有 ${payBlank} 列訂單編號空白（例如合計列），已略過。`);
+  if (!pay.length) warnings.push('金流檔案中沒有讀到任何交易，所有 ERP 訂單都會顯示「只在ERP」。');
+
+  // --- outer merge（金流同一訂單多筆時會產生多列，與 pandas merge 相同）---
+  const payById = new Map();
+  for (const p of pay){ if (!payById.has(p.id)) payById.set(p.id, []); payById.get(p.id).push(p.amt); }
+  const keys = [...new Set([...erp.keys(), ...payById.keys()])].sort();
+  const results = [];
+  for (const k of keys){
+    const e = erp.get(k);
+    const pAmts = payById.get(k) || [NaN];
+    for (const pa of pAmts){
+      const eAmt = e ? e.amt : NaN;
+      const [status, diff, note] = getStatus(eAmt, pa, e ? e.gold : false);
+      results.push({
+        '訂單編號': k,
+        'ERP金額': Number.isNaN(eAmt) ? null : eAmt,
+        '金流金額': Number.isNaN(pa) ? null : pa,
+        '狀態': status, '差異': diff, '備註': note,
+        '載具檢查': e ? e.bc : null,
+        '來源檔案': e ? e.src : null,
+      });
+    }
+  }
+  results.forEach(r => r._err = isErrorRow(r));
+  const srcLabel = {bk:'銀行 TXT', lp:'LINE Pay', both:'銀行 TXT + LINE Pay'}[src];
+  state.results = {rows: results, time: new Date(), src: srcLabel,
+    files: [...state.files.erp, ...state.files.lp.filter(()=>src!=='bk'), ...state.files.bk.filter(()=>src!=='lp')].map(x => x.file.name)};
+  state.view = {filter:'all', q:'', status:'', page:0, sortKey:'訂單編號', sortDir:1};
+  $('#q').value = '';
+  document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', b.dataset.f === 'all'));
+
+  showMsg('msg-ok', `🎉 對帳與驗證作業已完成！共 ${results.length} 筆（金流來源：${srcLabel}）。`);
+  warnings.forEach(w => showMsg('msg-warn', '⚠️ ' + esc(w)));
+  renderResults();
+  $('#sec3').classList.remove('hidden');
+  setStep(3);
+  $('#sec3').scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+/* =====================================================================
+ * 7. 結果呈現
+ * ===================================================================== */
+const COLS = ['訂單編號','ERP金額','金流金額','狀態','差異','備註','載具檢查','來源檔案'];
+const NUM_COLS = ['ERP金額','金流金額','差異'];
+const blank = v => v === null || v === undefined || v === '' || (typeof v === 'number' && Number.isNaN(v));
+const fmtMoney = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', {maximumFractionDigits:2});
+
+function renderResults(){
+  const R = state.results.rows;
+  const errCount = R.filter(r => r._err).length;
+  $('#kTotal').textContent = R.length.toLocaleString() + ' 筆';
+  $('#kOk').textContent = (R.length - errCount).toLocaleString() + ' 筆';
+  $('#kErr').textContent = errCount.toLocaleString() + ' 筆';
+  const diffSum = R.filter(r => r['狀態'] === '金額不符' && typeof r['差異'] === 'number').reduce((a,r) => a + r['差異'], 0);
+  $('#kDiff').textContent = fmtMoney(Math.round(diffSum*100)/100);
+  const t = state.results.time;
+  $('#resTime').textContent = `完成時間 ${t.toLocaleString('zh-TW')} · 金流來源：${state.results.src}`;
+
+  // 狀態分類小標籤
+  const cnt = {};
+  R.forEach(r => cnt[r['狀態']] = (cnt[r['狀態']] || 0) + 1);
+  const bcErr = R.filter(r => typeof r['載具檢查'] === 'string' && r['載具檢查'].includes('❌')).length;
+  $('#chips').innerHTML = Object.entries(cnt).map(([k,v]) => `<span class="chip">${esc(k)} <b>${v}</b></span>`).join('')
+    + `<span class="chip">載具格式錯誤 <b>${bcErr}</b></span>`;
+  $('#statusSel').innerHTML = '<option value="">所有狀態</option>' + Object.keys(cnt).map(k => `<option>${esc(k)}</option>`).join('')
+    + '<option value="__bc">載具格式錯誤</option>';
+  renderTable();
+}
+
+function filteredRows(){
+  const v = state.view; const q = v.q.trim().toUpperCase();
+  let rows = state.results.rows.filter(r =>
+    (v.filter === 'all' || r._err) &&
+    (!q || r['訂單編號'].toUpperCase().includes(q)) &&
+    (!v.status || (v.status === '__bc' ? (typeof r['載具檢查'] === 'string' && r['載具檢查'].includes('❌')) : r['狀態'] === v.status)));
+  const k = v.sortKey, d = v.sortDir;
+  rows = rows.slice().sort((a, b) => {
+    const x = a[k], y = b[k];
+    if (blank(x) && blank(y)) return 0; if (blank(x)) return 1; if (blank(y)) return -1;
+    if (typeof x === 'number' && typeof y === 'number') return (x - y) * d;
+    return String(x).localeCompare(String(y), 'zh-Hant') * d;
+  });
+  return rows;
+}
+
+function cellHtml(col, v){
+  if (blank(v)) return '<span class="nval">N</span>';
+  if (NUM_COLS.includes(col)) return esc(fmtMoney(v));
+  if (col === '狀態'){
+    const bad = /不符|缺失|只在/.test(v);
+    return `<span class="tag ${bad ? 'err' : 'ok'}">${esc(v)}</span>`;
+  }
+  if (col === '載具檢查') return `<span class="tag ${v.includes('✅') ? 'ok' : 'err'}">${esc(v)}</span>`;
+  if (col === '訂單編號') return `${esc(v)}<button class="copy" data-copy="${esc(v)}">📋 複製</button>`;
+  return esc(v);
+}
+
+function renderTable(){
+  const v = state.view, rows = filteredRows();
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  if (v.page >= pages) v.page = pages - 1;
+  const slice = rows.slice(v.page * PAGE, (v.page + 1) * PAGE);
+  $('#tbl thead').innerHTML = '<tr>' + COLS.map(c =>
+    `<th data-k="${c}">${c}${v.sortKey === c ? `<span class="arr">${v.sortDir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('') + '</tr>';
+  $('#tbl tbody').innerHTML = slice.length
+    ? slice.map(r => `<tr class="${r._err ? 'row-err' : ''}">` + COLS.map(c =>
+        `<td class="${NUM_COLS.includes(c) ? 'num' : ''}">${cellHtml(c, r[c])}</td>`).join('') + '</tr>').join('')
+    : `<tr><td colspan="${COLS.length}" style="text-align:center;color:var(--muted);padding:30px">目前無相關資料。</td></tr>`;
+  $('#pgInfo').textContent = rows.length
+    ? `顯示第 ${v.page*PAGE+1}–${Math.min((v.page+1)*PAGE, rows.length)} 筆，共 ${rows.length} 筆（第 ${v.page+1} / ${pages} 頁）`
+    : '共 0 筆';
+  $('#pgPrev').disabled = v.page === 0; $('#pgNext').disabled = v.page >= pages - 1;
+  document.querySelectorAll('#tbl th').forEach(th => th.onclick = () => {
+    if (v.sortKey === th.dataset.k) v.sortDir *= -1; else { v.sortKey = th.dataset.k; v.sortDir = 1; }
+    renderTable();
+  });
+}
+
+$('#tbl').addEventListener('click', e => {
+  const b = e.target.closest('.copy'); if (!b) return;
+  copyText(b.dataset.copy).then(() => {
+    const o = b.textContent; b.textContent = '✅ OK'; b.style.background = '#099268';
+    setTimeout(() => { b.textContent = o; b.style.background = ''; }, 1000);
+  });
+});
+$('#q').addEventListener('input', e => { state.view.q = e.target.value; state.view.page = 0; renderTable(); });
+$('#statusSel').addEventListener('change', e => { state.view.status = e.target.value; state.view.page = 0; renderTable(); });
+document.querySelectorAll('#seg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#seg button').forEach(x => x.classList.toggle('on', x === b));
+  state.view.filter = b.dataset.f; state.view.page = 0; renderTable();
+});
+$('#pgPrev').onclick = () => { state.view.page--; renderTable(); };
+$('#pgNext').onclick = () => { state.view.page++; renderTable(); };
+
+function copyText(text){
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
+  return Promise.resolve(legacyCopy(text));
+}
+function legacyCopy(text){
+  const el = document.createElement('textarea'); el.value = text; el.style.position = 'fixed'; el.style.opacity = '0';
+  document.body.appendChild(el); el.select(); document.execCommand('copy'); document.body.removeChild(el);
+}
+$('#copyErrBtn').onclick = () => {
+  const ids = [...new Set(state.results.rows.filter(r => r._err).map(r => r['訂單編號']))];
+  if (!ids.length){ alert('本次比對無異常訂單。'); return; }
+  copyText(ids.join('\n')).then(() => {
+    const b = $('#copyErrBtn'), o = b.textContent; b.textContent = `✅ 已複製 ${ids.length} 筆`;
+    setTimeout(() => b.textContent = o, 1500);
+  });
+};
+
+$('#resetBtn').onclick = () => {
+  if (!confirm('確定要清除所有已上傳檔案與結果嗎？')) return;
+  state.files = {erp:[], lp:[], bk:[]}; state.parsed = {}; state.results = null;
+  $('#runMsg').innerHTML = ''; $('#sec3').classList.add('hidden');
+  refreshUI();
+};
+
+/* =====================================================================
+ * 8. 匯出 Excel（使用 ExcelJS，支援斜體、顏色等樣式）
+ * ===================================================================== */
+$('#dlBtn').onclick = async () => {
+  if (!window.ExcelJS){ alert('ExcelJS 程式庫未載入，請確認網路連線後重新整理。'); return; }
+  const btn = $('#dlBtn'); btn.disabled = true; const o = btn.textContent; btn.innerHTML = '<span class="spinner"></span>產生報表中…';
+  try {
+    const R = state.results.rows, t = state.results.time;
+    const wb = new ExcelJS.Workbook(); wb.creator = 'BONJOUR 自動對帳系統'; wb.created = t;
+    const pad = n => String(n).padStart(2, '0');
+    const stamp = `${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}_${pad(t.getHours())}${pad(t.getMinutes())}`;
+
+    // 摘要
+    const errCount = R.filter(r => r._err).length;
+    const ws0 = wb.addWorksheet('摘要');
+    ws0.columns = [{width:22},{width:60}];
+    const title = ws0.addRow(['BONJOUR 女人愛買鞋 - 對帳報表']); title.font = {bold:true, size:14, color:{argb:'FFA30000'}};
+    ws0.addRow([]);
+    const cnt = {}; R.forEach(r => cnt[r['狀態']] = (cnt[r['狀態']] || 0) + 1);
+    [['產生時間', t.toLocaleString('zh-TW')], ['金流來源', state.results.src], ['使用檔案', state.results.files.join('\n')],
+     ['處理總筆數', R.length], ['完全無誤', R.length - errCount], ['需處理異常', errCount],
+     ...Object.entries(cnt).map(([k,v]) => ['　' + k, v]),
+     ['　載具格式錯誤', R.filter(r => typeof r['載具檢查'] === 'string' && r['載具檢查'].includes('❌')).length],
+    ].forEach(a => { const row = ws0.addRow(a); row.getCell(1).font = {bold:true, color:{argb:'FF555555'}};
+                     row.getCell(2).alignment = {wrapText:true, vertical:'top', horizontal:'left'}; });
+
+    addDataSheet(wb, '異常訂單', R.filter(r => r._err));
+    addDataSheet(wb, '全部資料', R);
+
+    const buf = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buf], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `對帳報表_${stamp}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } catch(err){ console.error(err); alert('匯出失敗：' + err.message); }
+  finally { btn.disabled = false; btn.textContent = o; }
+};
+
+function addDataSheet(wb, name, rows){
+  const ws = wb.addWorksheet(name, {views:[{state:'frozen', ySplit:1}]});
+  const widths = {'訂單編號':20,'ERP金額':12,'金流金額':12,'狀態':12,'差異':11,'備註':16,'載具檢查':18,'來源檔案':28};
+  ws.columns = COLS.map(c => ({header:c, key:c, width:widths[c]}));
+  const head = ws.getRow(1);
+  head.font = {bold:true, color:{argb:'FFFFFFFF'}};
+  head.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF7A0000'}};
+  head.alignment = {vertical:'middle'}; head.height = 22;
+  if (!rows.length){ ws.addRow(['本次比對無異常訂單']); return; }
+  for (const r of rows){
+    const row = ws.addRow(COLS.map(c => blank(r[c]) ? 'N' : r[c]));
+    COLS.forEach((c, i) => {
+      const cell = row.getCell(i + 1), v = r[c];
+      if (blank(v)){
+        cell.font = {italic:true, color:{argb:'FF999999'}};
+        if (NUM_COLS.includes(c)) cell.alignment = {horizontal:'right'};
+        return;
+      }
+      if (c === '訂單編號') cell.numFmt = '@';
+      if (NUM_COLS.includes(c)) cell.numFmt = Number.isInteger(v) ? '#,##0' : '#,##0.00';
+      if (c === '狀態' && /不符|缺失|只在/.test(v)) cell.font = {bold:true, color:{argb:'FFC92A2A'}};
+      if (c === '載具檢查' && v.includes('❌')) cell.font = {color:{argb:'FFC92A2A'}};
+      if (c === '差異' && v !== 0) cell.font = {color:{argb:'FFC92A2A'}};
+    });
+  }
+  ws.autoFilter = {from:{row:1, column:1}, to:{row:1, column:COLS.length}};
+}
+
+/* 檢查程式庫是否載入 */
+window.addEventListener('load', () => {
+  if (!window.XLSX || !window.ExcelJS) $('#libErr').classList.remove('hidden');
+});
+refreshUI();
+</script>
+</body>
+</html>

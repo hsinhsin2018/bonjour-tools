@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>庫存核對工具</title>
-<meta name="claude:search" content="庫存核對工具，分官網與蝦皮兩個分頁。官網分頁：上傳輔翼商品資料與輔翼庫存量明細兩個 Excel 檔，依商品代號比對，輸出「商品條碼,可售量,可接單量(連成)」一行一筆文字，一鍵複製。蝦皮分頁：上傳蝦皮批次更新銷售資訊檔與輔翼庫存量明細，以商品選項貨號比對，把庫存改成可售量加可接單量(連成)，只改庫存欄、其他不動，下載回傳蝦皮，並列出有變動的商品。91App 分頁：上傳 91App 商品庫存檔與輔翼庫存量明細，以商品料號比對，在異動庫存量填入 +N 或 -N（庫存開輔翼的一半），有庫存但關閉的商品改為開啟，下載回傳 91App。官網分頁另可上傳官網上架商品檔，列出有可售量但官網未上架的商品條碼。">
+<meta name="claude:search" content="庫存核對工具，分官網與蝦皮兩個分頁。官網分頁：上傳輔翼商品資料與輔翼庫存量明細兩個 Excel 檔，依商品代號比對，輸出「商品條碼,可售量,可接單量(連成)」一行一筆文字，一鍵複製。蝦皮分頁：上傳蝦皮批次更新銷售資訊檔與輔翼庫存量明細，以商品選項貨號比對，把庫存改成可售量加可接單量(連成)，只改庫存欄、其他不動，下載回傳蝦皮，並列出有變動的商品。91App 分頁：上傳 91App 商品庫存檔與輔翼庫存量明細，以商品料號比對，在異動庫存量填入 +N 或 -N（庫存開輔翼的一半），有庫存但關閉的商品改為開啟，下載回傳 91App。官網分頁另可上傳官網上架商品檔，列出有可售量但官網未上架的商品條碼，以及官網可售量為負數、需請工程師重算已售量的商品。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -119,6 +119,11 @@ td.up{color:var(--ok);font-weight:700}td.down{color:var(--warn);font-weight:700}
   <h2><span class="step">5</span>有可售量、官網卻沒上架的商品</h2>
   <p class="fmt" style="margin:0 0 12px">可售量 + 可接單量(連成) 大於 0、但條碼不在官網商品檔（檔案 3）裡的，就是要上架的商品。</p>
   <div id="lout"><div class="empty">再上傳檔案 3（官網上架中的全部商品）就會開始檢查</div></div>
+</section>
+<section class="res" style="margin-top:20px">
+  <h2><span class="step">6</span>官網可售量為負數，請工程師重新計算已售量</h2>
+  <p class="fmt" style="margin:0 0 12px">只看檔案 3：D 欄可售量 &lt; 0 的商品。官網檔的 B 欄是庫存、C 欄是已售量、D 欄 = B − C。</p>
+  <div id="negout"><div class="empty">上傳檔案 3（官網上架中的全部商品）就會檢查</div></div>
 </section>
 <section class="look" id="look" hidden>
   <h2>查詢單筆（核對用）</h2>
@@ -253,6 +258,7 @@ async function load(file,want,stEl){
     if(m.kind==='stock'||m.kind==='n91')await buildN91();
     if(m.kind==='goods'||m.kind==='stock')build();
     if(m.kind==='web')buildList();
+    if(m.kind==='web'||m.kind==='goods')buildNeg();
     refresh();
     if(m.kind!==want){
       const where={shopee:'蝦皮分頁',goods:'官網分頁',stock:'官網、蝦皮和 91App 分頁',web:'官網分頁第 3 格',n91:'91App 分頁'}[m.kind];
@@ -285,6 +291,27 @@ async function copyText(b,t,n,label){
   setTimeout(()=>{b.textContent=label;b.classList.remove('ok')},2500);
 }
 let lrows=[];
+/* ---------- 官網可售量負數 ---------- */
+function buildNeg(){
+  if(!st.web)return;
+  const w=st.web,names=new Map();
+  if(st.goods){const g=st.goods;for(const r of g.data){const bc=String(r[g.m.bc]).trim();if(bc&&!names.has(bc))names.set(bc,{code:String(r[g.m.code]).trim(),name:g.m.name>=0?r[g.m.name]:''})}}
+  const neg=[];
+  for(const r of w.data){
+    const bc=String(r[0]??'').trim();if(!bc)continue;
+    const d=toInt(r[3]);if(d>=0)continue;
+    neg.push({bc,b:toInt(r[1]),c:toInt(r[2]),d,...(names.get(bc)||{})});
+  }
+  if(!neg.length){$('negout').innerHTML='<div class="msg">沒有可售量為負數的商品。</div>';return}
+  const hasName=!!st.goods;
+  $('negout').innerHTML=`<div class="stats"><span class="w"><b>${neg.length}</b>筆可售量為負數</span></div>
+  <div class="bar"><button class="main" id="ncopy">一鍵複製給工程師</button><span class="fmt">格式：商品條碼以逗號分隔，例如 56721,56722,96263</span></div>
+  <textarea id="nta" readonly style="height:90px"></textarea>
+  <div class="scroll"><table><thead><tr><th>商品條碼</th>${hasName?'<th>商品代號</th><th>品名</th>':''}<th class="n">B 庫存</th><th class="n">C 已售量</th><th class="n">D 可售量</th></tr></thead><tbody>${neg.map(x=>`<tr><td>${esc(x.bc)}</td>${hasName?`<td>${esc(x.code||'（查無）')}</td><td class="name">${esc(x.name||'')}</td>`:''}<td class="n">${x.b}</td><td class="n">${x.c}</td><td class="n down">${x.d}</td></tr>`).join('')}</tbody></table></div>
+  ${hasName?'':'<div class="hint">上傳檔案 1（輔翼商品資料）會一起帶出商品代號和品名。</div>'}`;
+  $('nta').value=neg.map(x=>x.bc).join(',');
+  $('ncopy').onclick=()=>copyText($('ncopy'),$('nta').value,neg.length,'一鍵複製給工程師');
+}
 function buildList(){
   if(!st.web){$('lout').innerHTML='<div class="empty">再上傳檔案 3（官網上架中的全部商品）就會開始檢查</div>';return}
   if(!st.goods||!st.stock){$('lout').innerHTML='<div class="empty">檔案 1、2 都上傳後就會開始檢查</div>';return}

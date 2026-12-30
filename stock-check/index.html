@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>庫存核對工具</title>
-<meta name="claude:search" content="庫存核對工具，分官網與蝦皮兩個分頁。官網分頁：上傳輔翼商品資料與輔翼庫存量明細兩個 Excel 檔，依商品代號比對，輸出「商品條碼,可售量,可接單量(連成)」一行一筆文字，一鍵複製。蝦皮分頁：上傳蝦皮批次更新銷售資訊檔與輔翼庫存量明細，以商品選項貨號比對，把庫存改成可售量加可接單量(連成)，只改庫存欄、其他不動，下載回傳蝦皮，並列出有變動的商品。91App 分頁：上傳 91App 商品庫存檔與輔翼庫存量明細，以商品料號比對，在異動庫存量填入 +N 或 -N（庫存開輔翼的一半），有庫存但關閉的商品改為開啟，下載回傳 91App。官網分頁另可上傳官網上架商品檔，列出有可售量但官網未上架的商品條碼，以及官網可售量為負數、需重新計算已售量的商品。">
+<meta name="claude:search" content="庫存核對工具，分官網與蝦皮兩個分頁。官網分頁：上傳輔翼商品資料與輔翼庫存量明細兩個 Excel 檔，依商品代號比對，輸出「商品條碼,可售量,可接單量(連成)」一行一筆文字，一鍵複製。蝦皮分頁：上傳蝦皮批次更新銷售資訊檔與輔翼庫存量明細，以商品選項貨號比對，把庫存改成可售量加可接單量(連成)，只改庫存欄、其他不動，下載回傳蝦皮，並列出有變動的商品。91App 分頁：上傳 91App 商品庫存檔與輔翼庫存量明細，以商品料號比對，在異動庫存量填入 +N 或 -N（庫存開輔翼的一半），有庫存但關閉的商品改為開啟，下載回傳 91App。官網分頁另可上傳官網上架中商品庫存，列出有可售量但官網未上架的商品條碼，以及官網可售量為負數、需重新計算已售量的商品。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -107,7 +107,7 @@ td.up{color:var(--ok);font-weight:700}td.down{color:var(--warn);font-weight:700}
   </label>
   <label class="drop opt" data-want="web">
     <input type="file" accept=".csv,.xlsx,.xls">
-    <h2><span class="step">3</span>官網上架中的全部商品<small>選填</small></h2>
+    <h2><span class="step">3</span>官網上架中商品庫存<small>選填</small></h2>
     <p>官網後台匯出的庫存檔，例如 庫存20261215_115611.csv（A 欄條碼、D 欄可售量）<br>上傳後會檢查有可售量但官網還沒上架的商品</p>
     <div class="st">點這裡選檔，或把檔案拖進來</div>
   </label>
@@ -119,12 +119,12 @@ td.up{color:var(--ok);font-weight:700}td.down{color:var(--warn);font-weight:700}
 <section class="res" style="margin-top:20px">
   <h2><span class="step">5</span>有可售量、官網卻沒上架的商品</h2>
   <p class="fmt" style="margin:0 0 12px">可售量 + 可接單量(連成) 大於 0、但條碼不在官網商品檔（檔案 3）裡的，就是要上架的商品。</p>
-  <div id="lout"><div class="empty">再上傳檔案 3（官網上架中的全部商品）就會開始檢查</div></div>
+  <div id="lout"><div class="empty">再上傳檔案 3（官網上架中商品庫存）就會開始檢查</div></div>
 </section>
 <section class="res" style="margin-top:20px">
   <h2><span class="step">6</span><a class="hl" href="https://www.bonjour.tw/MEM/updateDefault2.aspx" target="_blank" rel="noopener">官網已售量、可售量為負數，請重新計算已售量 ↗</a></h2>
   <p class="fmt" style="margin:0 0 12px">只看檔案 3：C 欄已售量 &lt; 0 或 D 欄可售量 &lt; 0 的商品。官網檔的 B 欄是庫存、C 欄是已售量、D 欄 = B − C。</p>
-  <div id="negout"><div class="empty">上傳檔案 3（官網上架中的全部商品）就會檢查</div></div>
+  <div id="negout"><div class="empty">上傳檔案 3（官網上架中商品庫存）就會檢查</div></div>
 </section>
 <section class="look" id="look" hidden>
   <h2>查詢單筆（核對用）</h2>
@@ -239,7 +239,7 @@ function detect(aoa){
   }
   return null;
 }
-const LABEL={goods:'輔翼商品資料',stock:'輔翼庫存量明細',shopee:'蝦皮批次更新檔',web:'官網上架商品檔',n91:'91App 商品庫存檔'};
+const LABEL={goods:'輔翼商品資料',stock:'輔翼庫存量明細',shopee:'蝦皮批次更新檔',web:'官網上架中商品庫存',n91:'91App 商品庫存檔'};
 // CSV 可能是 UTF-8 或 Big5，先自己解碼，條碼保留成文字
 function decodeCsv(buf){try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){return new TextDecoder('big5').decode(buf)}}
 async function load(file,want,stEl){
@@ -328,7 +328,7 @@ function buildNeg(){
   $('ncopy').onclick=()=>copyText($('ncopy'),$('nta').value,neg.length,'一鍵複製商品條碼');
 }
 function buildList(){
-  if(!st.web){$('lout').innerHTML='<div class="empty">再上傳檔案 3（官網上架中的全部商品）就會開始檢查</div>';return}
+  if(!st.web){$('lout').innerHTML='<div class="empty">再上傳檔案 3（官網上架中商品庫存）就會開始檢查</div>';return}
   if(!st.goods||!st.stock){$('lout').innerHTML='<div class="empty">檔案 1、2 都上傳後就會開始檢查</div>';return}
   const w=st.web,web=new Map();
   for(const r of w.data){const c=String(r[w.m.code]??'').trim();if(c)web.set(c,toInt(r[w.m.sale]))}

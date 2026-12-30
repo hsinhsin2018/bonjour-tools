@@ -312,12 +312,19 @@ function buildNeg(){
   }
   if(!neg.length){$('negout').innerHTML='<div class="msg">沒有已售量或可售量為負數的商品。</div>';return}
   const has=!!st.goods,v=x=>has?esc(x||'（查無）'):'—';
+  // 庫存為負、已售量為 0、可售量為負 → 用工具把可售量改成 0，庫存才會正確
+  const fix=neg.filter(x=>x.bq<0&&x.c===0&&x.d<0);
+  const fixHtml=fix.length?`<div class="zbox"><h3>庫存為負、已售量為 0：請用工具把可售量改成 0，庫存才會正確（${fix.length} 筆）</h3>
+  <p class="fmt" style="margin:0 0 10px">複製下方內容，貼到工具修改可售量。</p>
+  <div class="bar"><button class="main" id="fcopy">一鍵複製</button><span class="fmt">格式同第 4 項：商品條碼,可售量,可接單量(連成)</span></div>
+  <textarea id="fta" readonly style="height:120px"></textarea></div>`:'';
   $('negout').innerHTML=`<div class="stats"><span class="w"><b>${neg.length}</b>筆要重新計算</span><span>已售量為負：<b>${neg.filter(x=>x.c<0).length}</b></span><span>可售量為負：<b>${neg.filter(x=>x.d<0).length}</b></span></div>
   <div class="bar"><button class="main" id="ncopy">一鍵複製商品條碼</button><span class="fmt">一行一個條碼</span></div>
   <textarea id="nta" readonly style="height:120px"></textarea>
   <div class="scroll"><table><thead><tr><th>商品條碼</th><th>商品貨號</th><th>顏色</th><th>尺寸</th><th class="n">庫存(B)</th><th class="n">已售量(C)</th><th class="n">可售量(D)</th><th>原因</th></tr></thead><tbody>${neg.map(x=>`<tr><td>${esc(x.bc)}</td><td>${v(x.sku)}</td><td>${v(x.color)}</td><td>${v(x.size)}</td><td class="n${x.bq<0?' down':''}">${x.bq}</td><td class="n${x.c<0?' down':''}">${x.c}</td><td class="n${x.d<0?' down':''}">${x.d}</td><td class="down">${x.why}</td></tr>`).join('')}</tbody></table></div>
-  ${has?'':'<div class="hint">上傳檔案 1（輔翼商品資料）會帶出商品貨號、顏色和尺寸。</div>'}`;
+  ${has?'':'<div class="hint">上傳檔案 1（輔翼商品資料）會帶出商品貨號、顏色和尺寸。</div>'}${fixHtml}`;
   $('nta').value=neg.map(x=>x.bc).join('\n');
+  if(fix.length){$('fta').value=fix.map(x=>x.bc+',0,0').join('\n');$('fcopy').onclick=()=>copyText($('fcopy'),$('fta').value,fix.length,'一鍵複製')}
   $('ncopy').onclick=()=>copyText($('ncopy'),$('nta').value,neg.length,'一鍵複製商品條碼');
 }
 function buildList(){
